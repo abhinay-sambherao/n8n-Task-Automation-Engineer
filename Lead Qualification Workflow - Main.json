@@ -1,0 +1,427 @@
+{
+  "name": "Lead Qualification Workflow - Main",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [{"mode": "everyMinute"}]
+        },
+        "simple": false,
+        "filters": {"readStatus": "unread"},
+        "options": {}
+      },
+      "id": "gmail-trigger-main",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [-2016, 128],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tHEzL7wNsUjX88Ye",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "lead-qualification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [-2016, 280]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sender_name",
+              "name": "sender_name",
+              "value": "={{ $json.from?.value?.[0]?.name || $json.name || 'Unknown' }}",
+              "type": "string"
+            },
+            {
+              "id": "sender_email",
+              "name": "sender_email",
+              "value": "={{ $json.from?.value?.[0]?.address || $json.email || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "email_subject",
+              "name": "email_subject",
+              "value": "={{ $json.subject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "email_content",
+              "name": "email_content",
+              "value": "={{ $json.textPlain || $json.text || $json.message || $json.snippet || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "received_date",
+              "name": "received_date",
+              "value": "={{ $json.date || new Date().toISOString() }}",
+              "type": "string"
+            },
+            {
+              "id": "message_id",
+              "name": "message_id",
+              "value": "={{ $json.id || 'webhook-' + Date.now() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-lead-details",
+      "name": "Extract Lead Details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [-1792, 180]
+    },
+    {
+      "parameters": {
+        "workflowId": "Lead_Categorization_Subflow"
+      },
+      "id": "call-subflow",
+      "name": "Call Lead Categorization Subflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [-1568, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const leadData = $('Extract Lead Details').first().json;\nconst categorizationData = $input.first().json;\n\nreturn {\n  ...leadData,\n  category: categorizationData.category || 'Low Intent',\n  confidence: categorizationData.confidence || 0,\n  reasoning: categorizationData.reasoning || '',\n  key_signals: categorizationData.key_signals || [],\n  timestamp: new Date().toISOString()\n};"
+      },
+      "id": "merge-results",
+      "name": "Merge Categorization Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1344, 180]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_TWy7muwBxBfPp-MGqM0COyy0cVKfa9mNJcAMjo-6Sc",
+          "mode": "list",
+          "cachedResultName": "Lead Agent"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All Logs"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "sender_name": "={{ $json.sender_name }}",
+            "sender_email": "={{ $json.sender_email }}",
+            "subject": "={{ $json.email_subject }}",
+            "category": "={{ $json.category }}",
+            "confidence": "={{ $json.confidence }}",
+            "key_signals": "={{ $json.key_signals.join(', ') }}",
+            "reasoning": "={{ $json.reasoning }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-to-sheets",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-1120, 180],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "xJYfuDHkOK9ncpGI",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "High Intent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "high-intent-condition"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "Medium Intent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "medium-intent-condition"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "Low Intent",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "low-intent-condition"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "route-by-intent",
+      "name": "Route by Intent Level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [-896, 180]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_TWy7muwBxBfPp-MGqM0COyy0cVKfa9mNJcAMjo-6Sc"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1084221498,
+          "mode": "list",
+          "cachedResultName": "High Intent CRM"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "name": "={{ $json.sender_name }}",
+            "email": "={{ $json.sender_email }}",
+            "subject": "={{ $json.email_subject }}",
+            "message": "={{ $json.email_content.substring(0, 500) }}",
+            "category": "={{ $json.category }}",
+            "confidence": "={{ $json.confidence }}",
+            "key_signals": "={{ $json.key_signals.join('; ') }}",
+            "status": "New Lead"
+          }
+        },
+        "options": {}
+      },
+      "id": "create-crm-entry",
+      "name": "Create CRM Entry (High Intent)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-640, -80],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "xJYfuDHkOK9ncpGI",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.sender_email }}",
+        "subject": "=Re: {{ $json.email_subject }} - We're Ready to Help!",
+        "message": "=<html><body style=\"font-family: Arial, sans-serif; background-color: #f5f5f5; padding: 20px;\">\n<div style=\"background-color: white; padding: 30px; border-radius: 8px; max-width: 600px; margin: 0 auto;\">\n<h2 style=\"color: #667eea; margin-top: 0;\">Hi {{ $json.sender_name | split(' ')[0] }},</h2>\n<p style=\"color: #333; line-height: 1.6;\">Thank you for reaching out! We're <strong>very interested</strong> in your inquiry and would love to discuss how we can help.</p>\n<p style=\"color: #333; line-height: 1.6;\">A member of our sales team will be connecting with you <strong>within 24 hours</strong> to explore your specific needs.</p>\n<div style=\"background-color: #667eea15; padding: 15px; border-radius: 6px; margin: 20px 0;\">\n<p style=\"color: #2d3748; margin: 0;\"><strong>⚡ Priority Lead</strong></p>\n<p style=\"color: #4a5568; margin: 5px 0 0 0; font-size: 14px;\">Your inquiry has been marked as high priority. Our team is already reviewing your requirements.</p>\n</div>\n<p style=\"color: #333; line-height: 1.6;\">In the meantime, if you have any questions, feel free to reply to this email.</p>\n<p style=\"color: #333; line-height: 1.6;\">Best regards,<br><strong>Sales Team</strong></p>\n</div>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-high-intent-reply",
+      "name": "Send High Intent Response",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-400, -80],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tHEzL7wNsUjX88Ye",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.sender_email }}",
+        "subject": "=Re: {{ $json.email_subject }} - Let's Schedule a Demo",
+        "message": "=<html><body style=\"font-family: Arial, sans-serif; background-color: #f5f5f5; padding: 20px;\">\n<div style=\"background-color: white; padding: 30px; border-radius: 8px; max-width: 600px; margin: 0 auto;\">\n<h2 style=\"color: #48bb78; margin-top: 0;\">Hi {{ $json.sender_name | split(' ')[0] }},</h2>\n<p style=\"color: #333; line-height: 1.6;\">Thanks for your interest! We'd love to show you how our solution can help.</p>\n<p style=\"color: #333; line-height: 1.6;\">I think a <strong>quick 15-minute demo</strong> would be the best way to show you the value we can deliver.</p>\n<div style=\"background-color: #48bb7815; padding: 15px; border-radius: 6px; margin: 20px 0;\">\n<p style=\"color: #2d3748; margin: 0 0 10px 0; font-weight: 600;\">📅 Demo Details:</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">⏱️ <strong>Duration:</strong> 15-20 minutes</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">💻 <strong>Format:</strong> Screen share + Q&A</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">🎯 <strong>Customized to your needs</strong></p>\n</div>\n<p style=\"color: #333; line-height: 1.6;\">Would you be available for a quick call this week? Simply reply with your availability!</p>\n<p style=\"color: #333; line-height: 1.6;\">Looking forward to connecting!<br><strong>Sales Team</strong></p>\n</div>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-medium-intent-reply",
+      "name": "Send Medium Intent Response",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-640, 120],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tHEzL7wNsUjX88Ye",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.sender_email }}",
+        "subject": "=Re: {{ $json.email_subject }} - Resources for You",
+        "message": "=<html><body style=\"font-family: Arial, sans-serif; background-color: #f5f5f5; padding: 20px;\">\n<div style=\"background-color: white; padding: 30px; border-radius: 8px; max-width: 600px; margin: 0 auto;\">\n<h2 style=\"color: #4299e1; margin-top: 0;\">Hi {{ $json.sender_name | split(' ')[0] }},</h2>\n<p style=\"color: #333; line-height: 1.6;\">Thanks for checking us out! Here are some resources to help you explore how our solution can benefit you:</p>\n<div style=\"background-color: #4299e115; padding: 15px; border-radius: 6px; margin: 20px 0;\">\n<p style=\"color: #2d3748; margin: 0 0 10px 0; font-weight: 600;\">🎯 Get Started:</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">📊 <strong>Product Overview</strong> - See what we can do for you</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">🎥 <strong>Quick Demo Video</strong> - 5-minute walkthrough</p>\n<p style=\"color: #4a5568; margin: 5px 0; font-size: 14px;\">💡 <strong>Customer Success Stories</strong> - Real results from real companies</p>\n</div>\n<p style=\"color: #333; line-height: 1.6;\">No credit card required • Set up in 5 minutes • Cancel anytime</p>\n<p style=\"color: #333; line-height: 1.6;\">Let us know if you have any questions!<br><strong>Sales Team</strong></p>\n</div>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-low-intent-reply",
+      "name": "Send Low Intent Response",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-640, 280],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tHEzL7wNsUjX88Ye",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/1429104385291456662/xckG8otLsW62swP5IouIekCnWUyT5Tc8dyvgP6BalgfUJrlUZmivfyZFu1NvY8fnJ_Ua",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"🎯 New Lead: {{ $json.sender_name }} ({{ $json.category }})\",\n  \"embeds\": [\n    {\n      \"title\": \"Lead Summary\",\n      \"color\": {{ $json.category === 'High Intent' ? 5814783 : ($json.category === 'Medium Intent' ? 6065827 : 6905473) }},\n      \"fields\": [\n        { \"name\": \"Name\", \"value\": \"{{ $json.sender_name }}\", \"inline\": true },\n        { \"name\": \"Email\", \"value\": \"{{ $json.sender_email }}\", \"inline\": true },\n        { \"name\": \"Category\", \"value\": \"{{ $json.category }}\", \"inline\": true },\n        { \"name\": \"Confidence\", \"value\": \"{{ ($json.confidence * 100).toFixed(0) }}%\", \"inline\": true },\n        { \"name\": \"Subject\", \"value\": \"{{ $json.email_subject }}\", \"inline\": false },\n        { \"name\": \"Key Signals\", \"value\": \"{{ $json.key_signals.join(', ') || 'None detected' }}\", \"inline\": false },\n        { \"name\": \"Reasoning\", \"value\": \"{{ $json.reasoning }}\", \"inline\": false }\n      ],\n      \"footer\": { \"text\": \"Lead Qualified by n8n\" },\n      \"timestamp\": \"{{ $json.timestamp }}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "send-discord-notification",
+      "name": "Send Discord Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-400, 180]
+    },
+    {
+      "parameters": {
+        "statusCode": 200,
+        "responseBody": "={\n  \"success\": true,\n  \"message\": \"Lead processed successfully\",\n  \"data\": {\n    \"lead_name\": \"{{ $json.sender_name }}\",\n    \"category\": \"{{ $json.category }}\",\n    \"confidence\": \"{{ $json.confidence }}\",\n    \"action_taken\": \"{{ $json.category === 'High Intent' ? 'CRM Entry Created' : 'Auto-reply sent' }}\"\n  }\n}"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [-80, 180]
+    },
+    {
+      "parameters": {
+        "errorOutput": "Last Node",
+        "continueOnFail": true
+      },
+      "id": "error-handler",
+      "name": "Error Handler",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-1568, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@company.com",
+        "subject": "⚠️ Lead Qualification Workflow Error",
+        "message": "=Error occurred in Lead Qualification Workflow:\n\nError Message: {{ $json.message }}\nError Details: {{ $json.description }}\nTimestamp: {{ new Date().toISOString() }}\n\nPlease investigate immediately."
+      },
+      "id": "send-error-alert",
+      "name": "Send Error Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-1344, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tHEzL7wNsUjX88Ye",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [[{"node": "Extract Lead Details", "type": "main", "index": 0}]]
+    },
+    "Webhook Trigger": {
+      "main": [[{"node": "Extract Lead Details", "type": "main", "index": 0}]]
+    },
+    "Extract Lead Details": {
+      "main": [[{"node": "Call Lead Categorization Subflow", "type": "main", "index": 0}]]
+    },
+    "Call Lead Categorization Subflow": {
+      "main": [[{"node": "Merge Categorization Results", "type": "main", "index": 0}]]
+    },
+    "Merge Categorization Results": {
+      "main": [[{"node": "Log to Google Sheets", "type": "main", "index": 0}]]
+    },
+    "Log to Google Sheets": {
+      "main": [[{"node": "Route by Intent Level", "type": "main", "index": 0}]]
+    },
+    "Route by Intent Level": {
+      "main": [
+        [{"node": "Create CRM Entry (High Intent)", "type": "main", "index": 0}],
+        [{"node": "Send Medium Intent Response", "type": "main", "index": 0}],
+        [{"node": "Send Low Intent Response", "type": "main", "index": 0}]
+      ]
+    },
+    "Create CRM Entry (High Intent)": {
+      "main": [[{"node": "Send High Intent Response", "type": "main", "index": 0}]]
+    },
+    "Send High Intent Response": {
+      "main": [[{"node": "Send Discord Notification", "type": "main", "index": 0}]]
+    },
+    "Send Medium Intent Response": {
+      "main": [[{"node": "Send Discord Notification", "type": "main", "index": 0}]]
+    },
+    "Send Low Intent Response": {
+      "main": [[{"node": "Send Discord Notification", "type": "main", "index": 0}]]
+    },
+    "Send Discord Notification": {
+      "main": [[{"node": "Webhook Response", "type": "main", "index": 0}]]
+    },
+    "Error Handler": {
+      "main": [[{"node": "Send Error Alert Email", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"}
+}

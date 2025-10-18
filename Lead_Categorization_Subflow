@@ -1,0 +1,112 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze this lead message and categorize by intent level:\n\n**Message:** {{ $json.message }}\n\nProvide assessment in JSON format.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=You are a B2B sales lead qualification expert. Analyze messages and return ONLY valid JSON.\n\nReturn this exact structure:\n{\n  \"category\": \"High Intent\" | \"Medium Intent\" | \"Low Intent\",\n  \"confidence\": 0.75,\n  \"reasoning\": \"2-3 sentence explanation\",\n  \"key_signals\": [\"signal1\", \"signal2\"]\n}\n\nHIGH INTENT: Budget mentioned, clear timeline, specific use case, urgency, team size, purchase authority\nMEDIUM INTENT: Generic interest, vague timeline, exploring options, comparison shopping\nLOW INTENT: Just gathering info, no specifics, student/academic, competitor research"
+        }
+      },
+      "id": "9c34b7aa-445f-4611-b3f1-78fa90210193",
+      "name": "Lead Categorization Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -128,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -128,
+        128
+      ],
+      "id": "02c66466-1a26-4aa8-aa55-4c86e58892bc",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "enZFrUWmvoxpO4dz",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const output = $input.first().json.output;\n  \n  let parsed;\n  if (typeof output === 'string') {\n    const cleanOutput = output.replace(/```json\\n?|```\\n?/g, '').trim();\n    parsed = JSON.parse(cleanOutput);\n  } else {\n    parsed = output;\n  }\n  \n  return {\n    category: parsed.category || 'Low Intent',\n    confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0.5,\n    reasoning: parsed.reasoning || 'Unable to determine',\n    key_signals: Array.isArray(parsed.key_signals) ? parsed.key_signals : []\n  };\n} catch (e) {\n  return {\n    category: 'Low Intent',\n    confidence: 0,\n    reasoning: 'Error: ' + e.message,\n    key_signals: ['parse_error']\n  };\n}"
+      },
+      "id": "c5a8cdd1-0858-438b-9f3f-e8fdaa43e612",
+      "name": "Parse Subflow Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -352,
+        -96
+      ],
+      "id": "d0406766-5b4c-43fe-8d82-ac9d2c53a3f9",
+      "name": "When Executed by Another Workflow"
+    }
+  ],
+  "connections": {
+    "Lead Categorization Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Subflow Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Lead Categorization Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Subflow Output": {
+      "main": [
+        []
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Lead Categorization Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "33bfbd5c349eb0ea9c73ca4adedb29050f99bcf67f8d4ac96f2a0ff977e3ec6e"
+  }
+}
